@@ -1,0 +1,95 @@
+// Simple frontend logic to call demo backend
+let token = localStorage.getItem('ds_token') || null;
+const phoneInput = document.getElementById('phoneInput');
+const sendOtpBtn = document.getElementById('sendOtpBtn');
+const otpArea = document.getElementById('otpArea');
+const otpInput = document.getElementById('otpInput');
+const verifyOtpBtn = document.getElementById('verifyOtpBtn');
+const loginMsg = document.getElementById('loginMsg');
+const packageCard = document.getElementById('packageCard');
+const packageInfo = document.getElementById('packageInfo');
+const toPhone = document.getElementById('toPhone');
+const amountMB = document.getElementById('amountMB');
+const shareBtn = document.getElementById('shareBtn');
+const shareMsg = document.getElementById('shareMsg');
+const logoutBtn = document.getElementById('logoutBtn');
+
+function show(el, yes=true) { el.classList.toggle('hidden', !yes); }
+
+async function api(path, opts = {}) {
+  const headers = opts.headers || {};
+  if (token) headers['X-Auth-Token'] = token;
+  headers['Content-Type'] = 'application/json';
+  const resp = await fetch('/api' + path, { ...opts, headers });
+  const data = await resp.json();
+  if (!resp.ok) throw data;
+  return data;
+}
+
+sendOtpBtn.addEventListener('click', async () => {
+  const phone = phoneInput.value.trim();
+  loginMsg.textContent = '';
+  try {
+    await api('/send-otp', { method: 'POST', body: JSON.stringify({ phone }) });
+    otpArea.classList.remove('hidden');
+    loginMsg.textContent = 'OTP sent (demo). Check server logs.';
+  } catch (err) {
+    loginMsg.textContent = err.error || 'Error sending OTP';
+  }
+});
+
+verifyOtpBtn.addEventListener('click', async () => {
+  const phone = phoneInput.value.trim();
+  const otp = otpInput.value.trim();
+  loginMsg.textContent = '';
+  try {
+    const data = await api('/verify-otp', { method: 'POST', body: JSON.stringify({ phone, otp }) });
+    token = data.token;
+    localStorage.setItem('ds_token', token);
+    show(document.getElementById('loginCard'), false);
+    show(packageCard, true);
+    packageInfo.textContent = `${data.packageMB} MB remaining for this month`;
+  } catch (err) {
+    loginMsg.textContent = err.error || 'OTP verification failed';
+  }
+});
+
+shareBtn.addEventListener('click', async () => {
+  shareMsg.textContent = '';
+  try {
+    const to = toPhone.value.trim();
+    const amt = Number(amountMB.value.trim());
+    if (!to || !amt) { shareMsg.textContent = 'Enter recipient and amount'; return; }
+    const data = await api('/share', { method: 'POST', body: JSON.stringify({ toPhone: to, amountMB: amt }) });
+    shareMsg.textContent = data.message;
+    packageInfo.textContent = `${data.yourPackageMB} MB remaining for this month`;
+  } catch (err) {
+    shareMsg.textContent = err.error || 'Share failed';
+  }
+});
+
+logoutBtn.addEventListener('click', () => {
+  token = null;
+  localStorage.removeItem('ds_token');
+  show(document.getElementById('loginCard'), true);
+  show(packageCard, false);
+  phoneInput.value = '';
+  otpInput.value = '';
+  toPhone.value = '';
+  amountMB.value = '';
+});
+
+// Auto-check existing token
+(async function init() {
+  if (!token) return;
+  try {
+    const data = await api('/package', { method: 'GET' });
+    show(document.getElementById('loginCard'), false);
+    show(packageCard, true);
+    packageInfo.textContent = `${data.packageMB} MB remaining for this month`;
+  } catch (err) {
+    // token invalid
+    token = null;
+    localStorage.removeItem('ds_token');
+  }
+})();
